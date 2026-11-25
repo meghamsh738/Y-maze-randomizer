@@ -1137,13 +1137,18 @@ function App() {
                           </tr>
                         </thead>
                         <tbody>
-                          {currentTable.rows.map((row, rowIdx) => (
-                            <tr key={rowIdx} data-locked={Object.keys(lockedExitArms).some(animalId => row.includes(animalId))}>
-                              {row.map((cell, cellIdx) => (
-                                <td key={cellIdx}><code>{cell}</code></td>
-                              ))}
-                            </tr>
-                          ))}
+                          {currentTable.rows.map((row, rowIdx) => {
+                            const animalId = String(row[0])
+                            const locked = currentTable.type === 'Learning' &&
+                              scheduleData?.locked_exit_arms[animalId] === Number(row[5])
+                            return (
+                              <tr key={rowIdx} data-locked={locked}>
+                                {row.map((cell, cellIdx) => (
+                                  <td key={cellIdx}><code>{cell}</code>{cellIdx === 5 && locked && ' · Locked'}</td>
+                                ))}
+                              </tr>
+                            )
+                          })}
                         </tbody>
                       </table>
                     </div>
