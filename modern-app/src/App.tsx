@@ -10,6 +10,7 @@ import {
 import { GuidedTutorial, type TutorialStep } from './GuidedTutorial'
 import exampleAnimals from '../example_data/animals.csv?raw'
 import './App.css'
+import './experience.css'
 
 interface AnimalInput {
   AnimalID: string
@@ -632,12 +633,12 @@ function App() {
   ]
 
   return (
-    <div className="app-bg">
+    <div className="app-bg ymaze-app">
       <header className="panel">
         <div className="lab-head">
           <div>
             <p className="eyebrow">Y-maze scheduler</p>
-            <h2>Y‑Maze Randomizer</h2>
+            <h2 className="tool-heading"><Shuffle className="tool-heading-icon" aria-hidden="true" />Y‑Maze Randomizer</h2>
             <p className="muted">Generate balanced, randomized Y‑maze schedules from pasted animal data.</p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -865,7 +866,7 @@ function App() {
                 <p className="muted tiny">Choose an arm for animals that must keep that assignment. Others are balanced automatically.</p>
                 <div className="lock-list">
                   {parsedInput.animals.map((animal) => (
-                    <label className="field-row" key={animal.AnimalID}>
+                    <label className={`field-row ${lockedExitArms[animal.AnimalID] ? 'arm-locked' : ''}`} key={animal.AnimalID}>
                       <span className="mono">{animal.AnimalID}</span>
                       <select
                         aria-label={`Lock exit arm for ${animal.AnimalID}`}
@@ -1137,7 +1138,7 @@ function App() {
                         </thead>
                         <tbody>
                           {currentTable.rows.map((row, rowIdx) => (
-                            <tr key={rowIdx}>
+                            <tr key={rowIdx} data-locked={Object.keys(lockedExitArms).some(animalId => row.includes(animalId))}>
                               {row.map((cell, cellIdx) => (
                                 <td key={cellIdx}><code>{cell}</code></td>
                               ))}

@@ -1,0 +1,141 @@
+.ymaze-app {
+  --tool-accent: #65562e;
+  --tool-accent-soft: #f1eedf;
+  min-height: calc(100dvh - var(--easylab-suite-shell-offset, 0px));
+  padding: clamp(16px, 2.2vw, 30px);
+  gap: 16px;
+  background: radial-gradient(900px 420px at 8% -14%, #f1eedf 0%, transparent 70%), #f7f7f3;
+}
+
+body .app-bg.ymaze-app {
+  background: radial-gradient(900px 420px at 8% -14%, #f1eedf 0%, transparent 70%), #f7f7f3 !important;
+}
+
+body .app-bg.ymaze-app :is(.eyebrow, .section-title) {
+  color: var(--tool-accent) !important;
+}
+
+.ymaze-app > header.panel {
+  padding: 18px 22px;
+  border: 1px solid #e6e1cf;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgb(58 53 35 / 5%);
+}
+
+.ymaze-app .tool-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #383428;
+}
+
+.ymaze-app .tool-heading-icon {
+  width: 23px;
+  height: 23px;
+  flex: 0 0 auto;
+  color: var(--tool-accent);
+  stroke-width: 1.8;
+}
+
+.ymaze-app .app-shell {
+  grid-template-columns: minmax(330px, 410px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.ymaze-app :is(.sidebar, .editor) {
+  height: auto;
+  min-height: 540px;
+  border: 1px solid #e6e1cf;
+  border-radius: 14px;
+  box-shadow: 0 8px 26px rgb(58 53 35 / 5%);
+}
+
+.ymaze-app .sidebar {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 166px);
+}
+
+.ymaze-app .editor-header {
+  padding: 18px 20px;
+  background: linear-gradient(100deg, var(--tool-accent-soft), #fff 62%);
+  border-bottom: 1px solid #e6e1cf;
+}
+
+.ymaze-app .arm-locked {
+  padding-inline: 10px;
+  border: 1px solid #c7ba8a;
+  border-radius: 9px;
+  background: #f6f2e4;
+  transition: border-color 160ms ease-out, background-color 160ms ease-out;
+}
+
+.ymaze-app .lock-list .field-row:has(select:focus-visible) {
+  border-color: var(--tool-accent);
+}
+
+.ymaze-app .table-wrap tbody tr {
+  transition: background-color 180ms ease-out;
+}
+
+.ymaze-app .table-wrap tbody tr:hover td {
+  background: #f8f6ee;
+}
+
+.ymaze-app .table-wrap tbody tr[data-locked='true'] td {
+  background: #f1eedf;
+}
+
+.ymaze-app .table-wrap tbody tr[data-locked='true'] td:first-child {
+  box-shadow: inset 3px 0 var(--tool-accent);
+}
+
+.ymaze-app :is(input, textarea, select):focus-visible,
+.ymaze-app button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--tool-accent) 34%, transparent);
+  outline-offset: 2px;
+}
+
+.ymaze-app :is(button, .tab-button) {
+  transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
+}
+
+.ymaze-app :is(button, .tab-button):not(:disabled):active {
+  transform: translateY(1px);
+}
+
+body .app-bg.ymaze-app :is(button.primary, button.accent) {
+  color: #fff !important;
+  background: var(--tool-accent) !important;
+  border-color: var(--tool-accent) !important;
+  background-image: none !important;
+}
+
+@media (max-width: 980px) {
+  .ymaze-app {
+    min-height: auto;
+    overflow: auto;
+    padding: 16px;
+  }
+
+  .ymaze-app .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ymaze-app .sidebar {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ymaze-app *,
+  .ymaze-app *::before,
+  .ymaze-app *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
