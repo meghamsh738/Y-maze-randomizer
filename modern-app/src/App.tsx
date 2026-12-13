@@ -11,6 +11,7 @@ import { GuidedTutorial, type TutorialStep } from './GuidedTutorial'
 import exampleAnimals from '../example_data/animals.csv?raw'
 import './App.css'
 import './experience.css'
+import './overhaul.css'
 
 interface AnimalInput {
   AnimalID: string
