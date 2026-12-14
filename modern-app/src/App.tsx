@@ -215,6 +215,8 @@ function App() {
   const [scheduleData, setScheduleData] = useState<ScheduleData | null>(restoredRun?.schedule ?? null)
   const [isReviewed, setIsReviewed] = useState(restoredRun?.reviewed ?? false)
   const [selectedDay, setSelectedDay] = useState(0)
+  const [workspaceView, setWorkspaceView] = useState<'schedule' | 'assignments' | 'balance'>('schedule')
+  const [selectedAnimalId, setSelectedAnimalId] = useState('')
 
   useEffect(() => {
     if (useExampleData) {
@@ -360,6 +362,8 @@ function App() {
       setScheduleData(data)
       setIsReviewed(false)
       setSelectedDay(0)
+      setSelectedAnimalId(String(data.day_tables[0]?.rows[0]?.[0] ?? ''))
+      setWorkspaceView('schedule')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred')
     } finally {
@@ -548,6 +552,9 @@ function App() {
       const savedRun = value
       setScheduleData(savedRun.schedule)
       setIsReviewed(savedRun.reviewed)
+      setSelectedDay(0)
+      setSelectedAnimalId(String(savedRun.schedule.day_tables[0]?.rows[0]?.[0] ?? ''))
+      setWorkspaceView('schedule')
       setAnimalText(savedRun.input_text)
       setUseExampleData(savedRun.use_example)
       setLearningDays(savedRun.schedule.settings.learning_days)
@@ -575,8 +582,12 @@ function App() {
 
   const currentTable = scheduleData?.day_tables?.[selectedDay]
   const hasSchedule = Boolean(scheduleData)
-  const statusLabel = loading ? 'Generating' : !hasSchedule ? 'Ready' : reviewIsCurrent ? 'Reviewed' : 'Needs review'
-  const statusClass = loading || (hasSchedule && !reviewIsCurrent) ? 'warning' : 'success'
+  const currentDayIds = currentTable?.rows.map(row => String(row[0])) ?? []
+  const activeAnimalId = currentDayIds.includes(selectedAnimalId) ? selectedAnimalId : currentDayIds[0] ?? ''
+  const activeAnimal = scheduleData?.animals.find(animal => animal.AnimalID === activeAnimalId)
+  const activeExitArm = scheduleData?.exit_arm_map[activeAnimalId]
+  const statusLabel = loading ? 'Generating' : !hasSchedule ? 'Waiting' : reviewIsCurrent ? 'Reviewed' : 'Needs review'
+  const statusClass = loading || !hasSchedule || (hasSchedule && !reviewIsCurrent) ? 'warning' : 'success'
   const tutorialSteps: TutorialStep[] = [
     {
       selector: '[data-testid="ymaze-use-example-toggle"]',
@@ -638,9 +649,9 @@ function App() {
       <header className="panel">
         <div className="lab-head">
           <div>
-            <p className="eyebrow">Y-maze scheduler</p>
-            <h2 className="tool-heading"><Shuffle className="tool-heading-icon" aria-hidden="true" />Y‑Maze Randomizer</h2>
-            <p className="muted">Generate balanced, randomized Y‑maze schedules from pasted animal data.</p>
+            <p className="eyebrow">Y‑Maze Randomizer</p>
+            <h2 className="tool-heading">Plan a maze schedule</h2>
+            <p className="muted">Set learning and reversal days, inspect each animal, then review before export.</p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span className={`status-chip ${statusClass}`}>{statusLabel}</span>
@@ -652,6 +663,9 @@ function App() {
               <FlaskConical className="icon" aria-hidden="true" />
               Lab-ready exports
             </span>
+              <button onClick={handleGenerate} disabled={loading} data-testid="generate-btn" className="accent" type="button">
+                {loading ? 'Generating…' : hasSchedule ? 'Update schedule' : 'Review schedule'}
+              </button>
           </div>
         </div>
       </header>
@@ -911,15 +925,6 @@ function App() {
                 steps={tutorialSteps}
                 startLabel="Tutorial"
               />
-              <button
-                onClick={handleGenerate}
-                disabled={loading}
-                data-testid="generate-btn"
-                className="accent"
-                type="button"
-              >
-                {loading ? 'Generating…' : 'Generate Schedule'}
-              </button>
               {hasSchedule && (
                 <button onClick={handleCopyOutput} className="ghost" type="button">
                   <Clipboard className="icon" aria-hidden="true" />
@@ -1015,8 +1020,11 @@ function App() {
 
           <div className="editor-body">
             {!hasSchedule && (
-              <div className="empty">
-                <p className="muted">Generate a schedule to see results.</p>
+              <div className="empty ymaze-empty">
+                <p className="eyebrow">Start a new run</p>
+                <h2>Plan the learning and reversal days</h2>
+                <p className="muted">Load an animal list and choose a protocol. The generated schedule stays editable until you review and lock it.</p>
+                <button className="ghost" type="button" onClick={() => { setUseExampleData(true); setAnimalText(EXAMPLE_DATA) }}>Load example cohort</button>
               </div>
             )}
 
@@ -1027,163 +1035,94 @@ function App() {
                     <strong>This schedule uses earlier inputs.</strong> Generate again to apply current changes. Exports are disabled until you review the current schedule.
                   </div>
                 )}
-                <div className="today-card">
-                  <div className="today-head">
-                    <div>
-                      <h2>Exit Arm Assignments</h2>
-                      <p className="muted tiny">The learning exit arm stays fixed for each animal. Locked assignments are shown in the table.</p>
+                <nav className="schedule-view-tabs" role="tablist" aria-label="Schedule workspace">
+                  {([['schedule', 'Schedule'], ['assignments', 'Assignments'], ['balance', 'Balance & rules']] as const).map(([view, label]) => (
+                    <button key={view} type="button" role="tab" aria-selected={workspaceView === view} className={'schedule-view-tab' + (workspaceView === view ? ' active' : '')} onClick={() => setWorkspaceView(view)}>{label}</button>
+                  ))}
+                </nav>
+
+                {workspaceView === 'schedule' && <>
+                  <div className="protocol-progress" aria-label="Protocol day selection">
+                    <div className="protocol-phase-labels">
+                      <span>Learning · {scheduleData.settings.learning_days} days</span>
+                      {scheduleData.settings.reversal_days > 0 && <span>Reversal · {scheduleData.settings.reversal_days} days</span>}
                     </div>
-                    <span className="pill soft">{Object.keys(scheduleData.exit_arm_map).length} animals</span>
+                    <div className="day-timeline">
+                      {scheduleData.day_tables.map((table, idx) => (
+                        <button key={table.type + '-' + table.day} type="button" className={'day-step ' + table.type.toLowerCase() + (selectedDay === idx ? ' selected' : '')} aria-pressed={selectedDay === idx} onClick={() => setSelectedDay(idx)}>
+                          <strong>Day {table.day}</strong><span>{table.type}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="table-wrap">
-                    <table data-testid="ymaze-assignment-table">
-                      <thead>
-                        <tr>
-                          <th>Animal ID</th>
-                          <th>Exit Arm</th>
-                          <th>Assignment</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {Object.entries(scheduleData.exit_arm_map).map(([id, arm]) => (
-                          <tr key={id}>
-                            <td><code>{id}</code></td>
-                            <td>Arm {arm}</td>
-                            <td>{scheduleData.locked_exit_arms[id] === arm ? 'Locked' : 'Automatic'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="arm-counts" aria-label="Learning exit arm counts">
-                    {[1, 2, 3].map((arm) => (
-                      <div className="template-card active" key={arm}>
-                        <p className="eyebrow">Arm {arm}</p>
-                        <p className="muted">{totalArmCounts[arm]} animals</p>
+
+                  {currentTable && <div className="ymaze-workbench">
+                    <section className="today-card schedule-table-card">
+                      <div className="today-head">
+                        <div><p className="eyebrow">{currentTable.type} phase</p><h2>Day {currentTable.day} schedule</h2><p className="muted tiny">{currentTable.rows.length} animals · {currentTable.header.length - 6} trials each</p></div>
+                        <span className="pill soft">Seed {scheduleData.seed}</span>
                       </div>
-                    ))}
-                  </div>
-                  <p className="muted tiny">
-                    Assignments are spread across {scheduleData.settings.balance_by.length
-                      ? scheduleData.settings.balance_by.join(', ').toLowerCase()
-                      : 'the full cohort'} subgroups. Locks can prevent equal totals.
-                  </p>
-                  {allocationGroups.length > 1 && (
-                    <details className="balance-detail">
-                      <summary>Arm counts by subgroup</summary>
                       <div className="table-wrap">
-                        <table>
-                          <thead><tr><th>Subgroup</th><th>Animals</th><th>Arm 1</th><th>Arm 2</th><th>Arm 3</th></tr></thead>
+                        <table data-testid="ymaze-day-table">
+                          <thead><tr>{currentTable.header.map((col, idx) => <th key={idx}>{col}</th>)}</tr></thead>
                           <tbody>
-                            {allocationGroups.map((group) => (
-                              <tr key={group.label}>
-                                <td>{group.label}</td><td>{group.count}</td>
-                                <td>{group.arms[1]}</td><td>{group.arms[2]}</td><td>{group.arms[3]}</td>
+                            {currentTable.rows.map((row, rowIdx) => {
+                              const animalId = String(row[0])
+                              const locked = currentTable.type === 'Learning' && scheduleData.locked_exit_arms[animalId] === Number(row[5])
+                              return <tr key={rowIdx} data-selected={activeAnimalId === animalId} data-locked={locked}>
+                                {row.map((cell, cellIdx) => <td key={cellIdx}>{cellIdx === 0
+                                  ? <button className="schedule-animal-select" type="button" aria-pressed={activeAnimalId === animalId} onClick={() => setSelectedAnimalId(animalId)}><code>{cell}</code></button>
+                                  : <><code>{cell}</code>{cellIdx === 5 && locked && <span className="locked-marker"> · Locked</span>}</>}</td>)}
                               </tr>
-                            ))}
+                            })}
                           </tbody>
                         </table>
                       </div>
-                    </details>
-                  )}
-                </div>
+                    </section>
 
-                <div className="today-card protocol-note">
-                  <h2>Protocol used</h2>
-                  <p className="muted">{scheduleData.preset_name} · seed {scheduleData.seed} · maximum {scheduleData.settings.max_consecutive_repeats} consecutive starts on the same arm.</p>
+                    <aside className="today-card arm-inspector" aria-label="Selected animal assignment">
+                      <div className="inspector-heading">
+                        <div><p className="eyebrow">Selected animal</p><h2>{activeAnimalId || 'No animal selected'}</h2></div>
+                        {activeExitArm && <span className="status-chip success">{scheduleData.locked_exit_arms[activeAnimalId] ? 'Locked' : 'Automatic'}</span>}
+                      </div>
+                      <svg className="ymaze-diagram" viewBox="0 0 240 210" role="img" aria-label={activeExitArm ? 'Y maze, Arm ' + activeExitArm + ' highlighted' : 'Y maze diagram'}>
+                        <path className={'maze-arm' + (activeExitArm === 1 ? ' selected-arm' : '')} d="M120 108 L48 36" />
+                        <path className={'maze-arm' + (activeExitArm === 2 ? ' selected-arm' : '')} d="M120 108 L120 196" />
+                        <path className={'maze-arm' + (activeExitArm === 3 ? ' selected-arm' : '')} d="M120 108 L192 36" />
+                        <circle cx="120" cy="108" r="8" className="maze-center" />
+                        <text x="45" y="27">1</text><text x="120" y="207">2</text><text x="195" y="27">3</text>
+                      </svg>
+                      {activeAnimal && <div className="animal-metadata"><span>{activeAnimal.Sex || 'Sex not recorded'}</span><span>{activeAnimal.Genotype || 'Genotype not recorded'}</span><span>{activeAnimal.Cage || 'Cage not recorded'}</span></div>}
+                      <div className="exit-assignment"><span className="eyebrow">Learning exit arm</span><strong>{activeExitArm ? 'Arm ' + activeExitArm : 'Not assigned'}</strong></div>
+                      <label className="field quick-arm-lock"><span className="eyebrow">Lock this assignment</span><select aria-label={'Lock learning exit arm for ' + activeAnimalId} value={scheduleData.locked_exit_arms[activeAnimalId] ?? ''} onChange={(event) => setLockedExitArms(current => { const next = { ...current }; if (event.target.value) next[activeAnimalId] = Number(event.target.value); else delete next[activeAnimalId]; return next })}><option value="">Automatic</option><option value="1">Arm 1</option><option value="2">Arm 2</option><option value="3">Arm 3</option></select></label>
+                      <p className="muted tiny">Changing a lock means the schedule must be generated and reviewed again.</p>
+                    </aside>
+                  </div>}
+
+                  {currentTable && <div className="schedule-statistics">
+                    <div><span className="eyebrow">Animals</span><strong>{currentTable.rows.length}</strong></div>
+                    <div><span className="eyebrow">Trials per animal</span><strong>{currentTable.header.length - 6}</strong></div>
+                    <div><span className="eyebrow">Protocol length</span><strong>{scheduleData.day_tables.length} days</strong></div>
+                  </div>}
+                </>}
+
+                {workspaceView === 'assignments' && <section className="today-card assignment-view">
+                  <div className="today-head"><div><p className="eyebrow">Learning phase</p><h2>Exit arm assignments</h2><p className="muted tiny">Each animal keeps its assigned learning exit. Locks are shown in the table.</p></div><span className="pill soft">{Object.keys(scheduleData.exit_arm_map).length} animals</span></div>
+                  <div className="table-wrap"><table data-testid="ymaze-assignment-table"><thead><tr><th>Animal ID</th><th>Exit arm</th><th>Assignment</th></tr></thead><tbody>
+                    {Object.entries(scheduleData.exit_arm_map).map(([id, arm]) => <tr key={id} data-selected={activeAnimalId === id} onClick={() => { setSelectedAnimalId(id); setWorkspaceView('schedule') }}><td><button className="schedule-animal-select" type="button" onClick={event => { event.stopPropagation(); setSelectedAnimalId(id); setWorkspaceView('schedule') }}><code>{id}</code></button></td><td>Arm {arm}</td><td>{scheduleData.locked_exit_arms[id] === arm ? 'Locked' : 'Automatic'}</td></tr>)}
+                  </tbody></table></div>
+                  <div className="arm-counts" aria-label="Learning exit arm counts">{[1,2,3].map(arm => <div className="arm-count-card" key={arm}><span className="eyebrow">Arm {arm}</span><strong>{totalArmCounts[arm]}</strong><span className="muted tiny">animals</span></div>)}</div>
+                  <p className="muted tiny">Assignments are spread across {scheduleData.settings.balance_by.length ? scheduleData.settings.balance_by.join(', ').toLowerCase() : 'the full cohort'} subgroups. Locks can prevent equal totals.</p>
+                </section>}
+
+                {workspaceView === 'balance' && <section className="today-card balance-view">
+                  <div className="today-head"><div><p className="eyebrow">Randomization record</p><h2>Protocol and balance</h2></div><span className="pill soft">Seed {scheduleData.seed}</span></div>
+                  <p className="muted">{scheduleData.preset_name} · maximum {scheduleData.settings.max_consecutive_repeats} consecutive starts on the same arm.</p>
                   <p className="muted">During learning, each animal’s first trial avoids its assigned exit arm. During reversal, each animal’s daily exit arm is one of the other two arms, and its first trial avoids the original learning exit arm.</p>
-                  {Object.keys(scheduleData.locked_exit_arms).length > 0 && (
-                    <p className="muted">{Object.keys(scheduleData.locked_exit_arms).length} learning exit assignment(s) were locked before generation.</p>
-                  )}
-                </div>
-
-                <div className="today-card">
-                  <div className="today-head">
-                    <div>
-                      <h2>Days</h2>
-                      <p className="muted tiny">Select a day to view the schedule table.</p>
-                    </div>
-                    <span className="pill soft">Trials/day: {scheduleData.settings.trials_per_day}</span>
-                  </div>
-                  <div className="editor-tabs">
-                    {scheduleData.day_tables.map((table, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => setSelectedDay(idx)}
-                        className={`tab-button ${selectedDay === idx ? 'active' : ''}`}
-                        type="button"
-                      >
-                        Day {table.day} ({table.type})
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {currentTable && (
-                  <div className="today-card">
-                    <div className="today-head">
-                      <div>
-                        <h2>Day {currentTable.day} ({currentTable.type})</h2>
-                        <p className="muted tiny">{currentTable.rows.length} rows</p>
-                      </div>
-                      <span className="pill soft">Trials: {currentTable.header.length - 6}</span>
-                    </div>
-                    <div className="table-wrap">
-                      <table data-testid="ymaze-day-table">
-                        <thead>
-                          <tr>
-                            {currentTable.header.map((col, idx) => (
-                              <th key={idx}>{col}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {currentTable.rows.map((row, rowIdx) => {
-                            const animalId = String(row[0])
-                            const locked = currentTable.type === 'Learning' &&
-                              scheduleData?.locked_exit_arms[animalId] === Number(row[5])
-                            return (
-                              <tr key={rowIdx} data-locked={locked}>
-                                {row.map((cell, cellIdx) => (
-                                  <td key={cellIdx}><code>{cell}</code>{cellIdx === 5 && locked && ' · Locked'}</td>
-                                ))}
-                              </tr>
-                            )
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {currentTable && (
-                  <div className="today-card">
-                    <div className="today-head">
-                      <div>
-                        <h2>Statistics</h2>
-                        <p className="muted tiny">Quick summary for the selected day.</p>
-                      </div>
-                    </div>
-                    <div className="template-row">
-                      <div className="template-card active">
-                        <p className="eyebrow">Total Animals</p>
-                        <p className="muted">{currentTable.rows.length}</p>
-                      </div>
-                      <div className="template-card active">
-                        <p className="eyebrow">Trials/Animal</p>
-                        <p className="muted">{currentTable.header.length - 6}</p>
-                      </div>
-                      <div className="template-card active">
-                        <p className="eyebrow">Total Days</p>
-                        <p className="muted">{scheduleData.day_tables.length}</p>
-                      </div>
-                      <div className="template-card active">
-                        <p className="eyebrow">Current Day</p>
-                        <p className="muted">Day {currentTable.day}</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                  {Object.keys(scheduleData.locked_exit_arms).length > 0 && <p className="muted">{Object.keys(scheduleData.locked_exit_arms).length} learning exit assignment(s) were locked before generation.</p>}
+                  <div className="arm-counts" aria-label="Learning exit arm counts">{[1,2,3].map(arm => <div className="arm-count-card" key={arm}><span className="eyebrow">Arm {arm}</span><strong>{totalArmCounts[arm]}</strong><span className="muted tiny">animals</span></div>)}</div>
+                  {allocationGroups.length > 1 && <div className="table-wrap"><table><thead><tr><th>Subgroup</th><th>Animals</th><th>Arm 1</th><th>Arm 2</th><th>Arm 3</th></tr></thead><tbody>{allocationGroups.map(group => <tr key={group.label}><td>{group.label}</td><td>{group.count}</td><td>{group.arms[1]}</td><td>{group.arms[2]}</td><td>{group.arms[3]}</td></tr>)}</tbody></table></div>}
+                </section>}
               </>
             )}
           </div>

@@ -12,12 +12,14 @@ test('generate, review, save and reopen a reproducible schedule', async ({ page 
   await page.getByLabel('Lock exit arm for A1').selectOption('3')
   await page.getByTestId('generate-btn').click()
 
-  await expect(page.getByText('Exit Arm Assignments')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('ymaze-schedule-seed')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('ymaze-schedule-seed')).toHaveText('Seed 73')
   await expect(page.getByTestId('ymaze-review-lock-btn')).toBeEnabled()
   await expect(page.getByTestId('ymaze-export-excel-btn')).toBeDisabled()
+  await page.getByRole('tab', { name: 'Assignments' }).click()
   await expect(page.locator('[data-testid="ymaze-assignment-table"]')).toContainText('A1')
   await expect(page.locator('[data-testid="ymaze-assignment-table"]').getByText('Locked')).toBeVisible()
+  await page.getByRole('tab', { name: 'Schedule' }).click()
 
   const dayTable = page.locator('[data-testid="ymaze-day-table"]')
   const firstVersion = await dayTable.innerText()
