@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
   Calendar,
   Clipboard,
@@ -8,6 +8,7 @@ import {
   Shuffle
 } from 'lucide-react'
 import { GuidedTutorial, type TutorialStep } from './GuidedTutorial'
+import { PasteGrid, type PasteGridIssue } from './paste-grid/PasteGrid'
 import exampleAnimals from '../example_data/animals.csv?raw'
 import './App.css'
 import './experience.css'
@@ -73,8 +74,25 @@ interface SavedRun {
   reviewed: boolean
 }
 
+interface YmazeDraft {
+  version: 1
+  input_text: string
+  use_example: boolean
+  learning_days: number
+  reversal_days: number
+  trials_per_day: number
+  balance_by: BalanceField[]
+  max_consecutive_repeats: number
+  preset_name: string
+  selected_preset_id: string
+  locked_exit_arms: Record<string, number>
+  use_seed: boolean
+  seed: number
+}
+
 const PRESET_KEY = 'easylab-next:ymaze:presets:v1'
 const REVIEW_KEY = 'easylab-next:ymaze:reviewed-run:v1'
+const DRAFT_KEY = 'easylab-next:ymaze:draft:v1'
 const DEFAULT_PRESET: ProtocolPreset = {
   id: 'standard-learning-reversal',
   name: 'Standard learning and reversal',
@@ -83,6 +101,26 @@ const DEFAULT_PRESET: ProtocolPreset = {
   trials_per_day: 10,
   balance_by: ['Genotype', 'Sex', 'Cage'],
   max_consecutive_repeats: 2,
+}
+
+const folderSessionAtStartup = () => typeof window !== 'undefined'
+  && typeof (window as typeof window & { __easyLabFlush?: unknown }).__easyLabFlush === 'function'
+
+function readYmazeDraft(): YmazeDraft | null {
+  if (!folderSessionAtStartup()) return null
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<YmazeDraft>
+    if (value.version !== 1 || typeof value.input_text !== 'string' || typeof value.use_example !== 'boolean') return null
+    if (![value.learning_days, value.reversal_days, value.trials_per_day, value.max_consecutive_repeats, value.seed].every(item => typeof item === 'number' && Number.isFinite(item))) return null
+    if (!Array.isArray(value.balance_by) || value.balance_by.some(item => !['Genotype', 'Sex', 'Cage'].includes(item))) return null
+    if (typeof value.preset_name !== 'string' || typeof value.selected_preset_id !== 'string' || typeof value.use_seed !== 'boolean') return null
+    if (!value.locked_exit_arms || typeof value.locked_exit_arms !== 'object' || Object.values(value.locked_exit_arms).some(item => !Number.isInteger(item))) return null
+    return value as YmazeDraft
+  } catch {
+    return null
+  }
 }
 
 function readSavedRun(): SavedRun | null {
@@ -168,6 +206,11 @@ function settingsMatchPreset(settings: ScheduleSettings, preset: ProtocolPreset 
 }
 
 const EXAMPLE_DATA = exampleAnimals.trim()
+
+const inputGridIssues = (errors: string[]): PasteGridIssue[] => errors.flatMap(message => {
+  const match = /^Line (\d+):/.exec(message)
+  return match ? [{ row: Number(match[1]) - 1, col: 0, message }] : []
+})
 const resolveApiBase = () => {
   if (typeof window === 'undefined') return undefined
   const params = new URLSearchParams(window.location.search)
@@ -191,25 +234,28 @@ const API_BASE =
   'http://127.0.0.1:18523'
 
 function App() {
+  const [folderMode] = useState(folderSessionAtStartup)
+  const [startupDraft] = useState(readYmazeDraft)
   const [restoredRun] = useState(readSavedRun)
   const [customPresets, setCustomPresets] = useState(readCustomPresets)
-  const [animalText, setAnimalText] = useState(restoredRun?.input_text ?? '')
-  const [learningDays, setLearningDays] = useState(restoredRun?.schedule.settings.learning_days ?? DEFAULT_PRESET.learning_days)
-  const [reversalDays, setReversalDays] = useState(restoredRun?.schedule.settings.reversal_days ?? DEFAULT_PRESET.reversal_days)
-  const [trialsPerDay, setTrialsPerDay] = useState(restoredRun?.schedule.settings.trials_per_day ?? DEFAULT_PRESET.trials_per_day)
-  const [balanceBy, setBalanceBy] = useState<BalanceField[]>(restoredRun?.schedule.settings.balance_by ?? DEFAULT_PRESET.balance_by)
-  const [maxConsecutiveRepeats, setMaxConsecutiveRepeats] = useState(restoredRun?.schedule.settings.max_consecutive_repeats ?? DEFAULT_PRESET.max_consecutive_repeats)
-  const [presetName, setPresetName] = useState(restoredRun?.schedule.preset_name ?? DEFAULT_PRESET.name)
+  const [animalText, setAnimalText] = useState(startupDraft?.input_text ?? restoredRun?.input_text ?? '')
+  const [learningDays, setLearningDays] = useState(startupDraft?.learning_days ?? restoredRun?.schedule.settings.learning_days ?? DEFAULT_PRESET.learning_days)
+  const [reversalDays, setReversalDays] = useState(startupDraft?.reversal_days ?? restoredRun?.schedule.settings.reversal_days ?? DEFAULT_PRESET.reversal_days)
+  const [trialsPerDay, setTrialsPerDay] = useState(startupDraft?.trials_per_day ?? restoredRun?.schedule.settings.trials_per_day ?? DEFAULT_PRESET.trials_per_day)
+  const [balanceBy, setBalanceBy] = useState<BalanceField[]>(startupDraft?.balance_by ?? restoredRun?.schedule.settings.balance_by ?? DEFAULT_PRESET.balance_by)
+  const [maxConsecutiveRepeats, setMaxConsecutiveRepeats] = useState(startupDraft?.max_consecutive_repeats ?? restoredRun?.schedule.settings.max_consecutive_repeats ?? DEFAULT_PRESET.max_consecutive_repeats)
+  const [presetName, setPresetName] = useState(startupDraft?.preset_name ?? restoredRun?.schedule.preset_name ?? DEFAULT_PRESET.name)
   const [selectedPresetId, setSelectedPresetId] = useState(() => {
+    if (startupDraft) return startupDraft.selected_preset_id
     if (!restoredRun) return DEFAULT_PRESET.id
     if (restoredRun.schedule.preset_name === DEFAULT_PRESET.name) return DEFAULT_PRESET.id
     return customPresets.find((preset) => preset.name === restoredRun.schedule.preset_name)?.id ?? ''
   })
   const [presetToSave, setPresetToSave] = useState('')
-  const [lockedExitArms, setLockedExitArms] = useState<Record<string, number>>(restoredRun?.schedule.locked_exit_arms ?? {})
-  const [useExampleData, setUseExampleData] = useState(restoredRun?.use_example ?? false)
-  const [useSeed, setUseSeed] = useState(restoredRun?.requested_seed !== null && restoredRun?.requested_seed !== undefined)
-  const [seed, setSeed] = useState(restoredRun?.requested_seed ?? 42)
+  const [lockedExitArms, setLockedExitArms] = useState<Record<string, number>>(startupDraft?.locked_exit_arms ?? restoredRun?.schedule.locked_exit_arms ?? {})
+  const [useExampleData, setUseExampleData] = useState(startupDraft?.use_example ?? restoredRun?.use_example ?? false)
+  const [useSeed, setUseSeed] = useState(startupDraft?.use_seed ?? (restoredRun?.requested_seed !== null && restoredRun?.requested_seed !== undefined))
+  const [seed, setSeed] = useState(startupDraft?.seed ?? restoredRun?.requested_seed ?? 42)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [scheduleData, setScheduleData] = useState<ScheduleData | null>(restoredRun?.schedule ?? null)
@@ -217,6 +263,39 @@ function App() {
   const [selectedDay, setSelectedDay] = useState(0)
   const [workspaceView, setWorkspaceView] = useState<'schedule' | 'assignments' | 'balance'>('schedule')
   const [selectedAnimalId, setSelectedAnimalId] = useState('')
+
+  const draft = useMemo<YmazeDraft>(() => ({
+    version: 1,
+    input_text: useExampleData ? EXAMPLE_DATA : animalText,
+    use_example: useExampleData,
+    learning_days: learningDays,
+    reversal_days: reversalDays,
+    trials_per_day: trialsPerDay,
+    balance_by: balanceBy,
+    max_consecutive_repeats: maxConsecutiveRepeats,
+    preset_name: presetName,
+    selected_preset_id: selectedPresetId,
+    locked_exit_arms: lockedExitArms,
+    use_seed: useSeed,
+    seed,
+  }), [animalText, balanceBy, learningDays, lockedExitArms, maxConsecutiveRepeats, presetName, reversalDays, seed, selectedPresetId, trialsPerDay, useExampleData, useSeed])
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+
+  useEffect(() => {
+    if (!folderMode) return
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+  }, [draft, folderMode])
+
+  useEffect(() => {
+    if (!folderMode) return
+    const target = window as typeof window & { __easyLabCommitEdits?: () => void }
+    const commit = () => localStorage.setItem(DRAFT_KEY, JSON.stringify(draftRef.current))
+    target.__easyLabCommitEdits = commit
+    return () => {
+      if (target.__easyLabCommitEdits === commit) delete target.__easyLabCommitEdits
+    }
+  }, [folderMode])
 
   useEffect(() => {
     if (useExampleData) {
@@ -264,6 +343,7 @@ function App() {
 
   const sourceText = useExampleData ? EXAMPLE_DATA : animalText
   const parsedInput = parseAnimals(sourceText)
+  const animalInputIssues = useMemo(() => inputGridIssues(parsedInput.errors), [parsedInput.errors])
   const customSelectedPreset = customPresets.find((preset) => preset.id === selectedPresetId)
   const currentLockMap = Object.fromEntries(
     Object.entries(lockedExitArms).filter(([animalId]) => parsedInput.animals.some((animal) => animal.AnimalID === animalId)),
@@ -663,7 +743,7 @@ function App() {
               <FlaskConical className="icon" aria-hidden="true" />
               Lab-ready exports
             </span>
-              <button onClick={handleGenerate} disabled={loading} data-testid="generate-btn" className="accent" type="button">
+              <button onClick={handleGenerate} disabled={loading || parsedInput.errors.length > 0} data-testid="generate-btn" className="accent" type="button">
                 {loading ? 'Generating…' : hasSchedule ? 'Update schedule' : 'Review schedule'}
               </button>
           </div>
@@ -728,17 +808,23 @@ function App() {
               </button>
             </div>
 
-            <textarea
-              className="data-textarea"
-              placeholder="Paste animal data here..."
-              aria-label="Animal data input"
+            <div
               data-testid="ymaze-animal-input"
-              value={useExampleData ? EXAMPLE_DATA : animalText}
-              onChange={(e) => {
-                setUseExampleData(false)
-                setAnimalText(e.target.value)
-              }}
-            />
+              data-grid-value={useExampleData ? EXAMPLE_DATA : animalText}
+            >
+              <PasteGrid
+                id="ymaze-animal-input-grid"
+                label="Animal records"
+                value={useExampleData ? EXAMPLE_DATA : animalText}
+                onChange={(value) => {
+                  setUseExampleData(false)
+                  setAnimalText(value)
+                }}
+                issues={animalInputIssues}
+                placeholder={'AnimalID\tTag\tSex\tGenotype\tCage'}
+                minColumns={5}
+              />
+            </div>
           </div>
 
           <div className="sidebar-section" data-testid="ymaze-settings-section">

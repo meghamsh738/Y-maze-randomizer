@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
 
+const pasteIntoGrid = async (page: import('@playwright/test').Page, text: string) => {
+  const grid = page.getByRole('grid', { name: 'Animal records' })
+  await grid.evaluate((node, pastedText) => {
+    const clipboard = new DataTransfer()
+    clipboard.setData('text/plain', pastedText)
+    node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: clipboard }))
+  }, text)
+}
+
 test('generate, review, save and reopen a reproducible schedule', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('ymaze-preset-select')).toHaveValue('standard-learning-reversal')
@@ -33,7 +42,7 @@ test('generate, review, save and reopen a reproducible schedule', async ({ page 
   }
 
   await page.getByTestId('generate-btn').click()
-  await expect(dayTable).toHaveText(firstVersion)
+  expect(await dayTable.innerText()).toBe(firstVersion)
   await page.getByTestId('ymaze-review-lock-btn').click()
   await expect(page.getByTestId('ymaze-review-lock-btn')).toHaveText('Reviewed and locked')
   await expect(page.getByTestId('ymaze-export-excel-btn')).toBeEnabled()
@@ -80,15 +89,42 @@ test('input edits require a fresh schedule review', async ({ page }) => {
 
 test('warns when exact CSV values may be interpreted as spreadsheet formulas', async ({ page }) => {
   await page.goto('/')
-  await page.getByLabel('Animal data input').fill([
+  await pasteIntoGrid(page, [
     'AnimalID,Tag,Sex,Genotype,Cage',
     '=1+1,+tag,M,@WT,Cage1',
     '0002,"tag, ""quoted""",F,-KO,Cage1',
     'A3,tag3,M,WT,Cage2',
     'A4,tag4,F,KO,Cage2',
   ].join('\n'))
+  await expect(page.getByRole('grid', { name: 'Animal records' }).getByLabel('A2')).toHaveValue('=1+1')
+  await expect(page.getByRole('grid', { name: 'Animal records' }).getByLabel('B2')).toHaveValue('+tag')
   await page.getByTestId('generate-btn').click()
   await expect(page.getByTestId('ymaze-schedule-seed')).toContainText('Seed ', { timeout: 15_000 })
   await page.getByTestId('ymaze-review-lock-btn').click()
   await expect(page.getByRole('note')).toContainText('import columns as text')
+  expect(await page.evaluate(() => localStorage.getItem('easylab-next:ymaze:draft:v1'))).toBeNull()
+})
+
+test('folder sessions restore the in-progress grid without replacing a reviewed run', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as typeof window & { __easyLabFlush?: () => Promise<boolean> }).__easyLabFlush = async () => true
+  })
+  await page.goto('/')
+  await pasteIntoGrid(page, [
+    'AnimalID\tTag\tSex\tGenotype\tCage',
+    'DRAFT-01\tT-01\tF\tWT\tCage 9',
+    'DRAFT-02\tT-02\tM\tKO\tCage 9',
+  ].join('\n'))
+  await page.getByTestId('ymaze-seed-toggle').check()
+  await page.getByTestId('ymaze-seed-input').fill('91')
+  await page.evaluate(() => {
+    ;(window as typeof window & { __easyLabCommitEdits?: () => void }).__easyLabCommitEdits?.()
+  })
+  expect(await page.evaluate(() => localStorage.getItem('easylab-next:ymaze:reviewed-run:v1'))).toBeNull()
+
+  await page.reload()
+  const grid = page.getByRole('grid', { name: 'Animal records' })
+  await expect(grid.getByLabel('A2')).toHaveValue('DRAFT-01')
+  await expect(grid.getByLabel('A3')).toHaveValue('DRAFT-02')
+  await expect(page.getByTestId('ymaze-seed-input')).toHaveValue('91')
 })
